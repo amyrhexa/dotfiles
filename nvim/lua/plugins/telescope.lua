@@ -6,28 +6,20 @@ return {
     { "nvim-telescope/telescope-fzf-native.nvim", build = "make" },
   },
   config = function()
-    local telescope = require("telescope")
-
-    telescope.setup({
+    require("telescope").setup({
       defaults = {
-        prompt_prefix = "  ",
-        selection_caret = " ",
+        prompt_prefix = " ",
+        selection_caret = " ",
         path_display = { "smart" },
-        -- Ignore patterns matching VS Code files.exclude & watcherExclude
         file_ignore_patterns = {
-          "%.git/",
-          "node_modules/",
-          "%.venv/",
-          "venv/",
-          "__pycache__/",
-          "%.pytest_cache/",
-          "%.mypy_cache/",
-          "%.ruff_cache/",
-          "%.ipynb_checkpoints/",
+          "%.git/", "node_modules/", "%.venv/", "venv/",
+          "__pycache__/", "%.pytest_cache/", "%.mypy_cache/",
+          "%.ruff_cache/", "%.ipynb_checkpoints/", "dist/", "build/",
         },
+        sorting_strategy = "ascending",
+        layout_config = { prompt_position = "top" },
       },
     })
-
-    telescope.load_extension("fzf")
+    pcall(require("telescope").load_extension, "fzf")
   end,
 }

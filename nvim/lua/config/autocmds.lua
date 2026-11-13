@@ -1,68 +1,99 @@
-local autocmd = vim.api.nvim_create_autocmd
-local augroup = vim.api.nvim_create_augroup
+local api = vim.api
 
--- Highlight text on yank
-autocmd("TextYankPost", {
-	group = augroup("YankHighlight", { clear = true }),
-	pattern = "*",
-	callback = function()
-		vim.hl.on_yank({ higroup = "IncSearch", timeout = 150 })
-	end,
+-- Highlight yanked text.
+api.nvim_create_autocmd("TextYankPost", {
+  group = api.nvim_create_augroup("YankHighlight", { clear = true }),
+  callback = function()
+    vim.hl.hl_op({ higroup = "IncSearch", timeout = 150 })
+  end,
 })
 
--- Auto-Save cleanly on focus loss or leaving the buffer (avoids timer race conditions)
-autocmd({ "FocusLost", "BufLeave" }, {
-	group = augroup("AutoSave", { clear = true }),
-	pattern = "*",
-	callback = function(ev)
-		local buf = ev.buf
-		local bo = vim.bo[buf]
+-- Large files: avoid expensive syntax trees, undo files, and swap files.
+local max_file_size = 1.5 * 1024 * 1024
 
-		if bo.modified and not bo.readonly and bo.buftype == "" and vim.api.nvim_buf_get_name(buf) ~= "" then
-			vim.api.nvim_buf_call(buf, function()
-				vim.cmd("silent! write")
-			end)
-		end
-	end,
+api.nvim_create_autocmd("BufReadPre", {
+  group = api.nvim_create_augroup("LargeFileGuard", { clear = true }),
+  callback = function(ev)
+    local name = api.nvim_buf_get_name(ev.buf)
+    local stat = name ~= "" and vim.uv.fs_stat(name) or nil
+
+    if stat and stat.size > max_file_size then
+      vim.b[ev.buf].large_file = true
+      vim.bo[ev.buf].undofile = false
+      vim.bo[ev.buf].swapfile = false
+      vim.bo[ev.buf].syntax = ""
+      vim.wo.foldmethod = "manual"
+      vim.wo.spell = false
+      vim.wo.wrap = false
+    end
+  end,
 })
 
--- Auto-resize splits when window is resized
-autocmd("VimResized", {
-	group = augroup("ResizeSplits", { clear = true }),
-	callback = function()
-		vim.cmd("tabdo wincmd =")
-	end,
+-- Filetype buffer options (runs after built-in ftplugins so settings stick).
+api.nvim_create_autocmd("FileType", {
+  group = api.nvim_create_augroup("FiletypeOptions", { clear = true }),
+  callback = function(ev)
+    vim.opt_local.formatoptions:remove({ "o", "r" })
+
+    local ft = vim.bo[ev.buf].filetype
+    if ft == "python" then
+      vim.bo[ev.buf].expandtab = true
+      vim.bo[ev.buf].shiftwidth = 4
+      vim.bo[ev.buf].tabstop = 4
+      vim.bo[ev.buf].softtabstop = 4
+    elseif ft == "markdown" then
+      vim.bo[ev.buf].expandtab = true
+      vim.bo[ev.buf].shiftwidth = 2
+      vim.bo[ev.buf].tabstop = 2
+      vim.bo[ev.buf].softtabstop = 2
+    end
+  end,
 })
 
--- Restore cursor to last edit position when reopening a file
-autocmd("BufReadPost", {
-	group = augroup("RestoreCursor", { clear = true }),
-	callback = function(ev)
-		local mark = vim.api.nvim_buf_get_mark(ev.buf, '"')
-		local lcount = vim.api.nvim_buf_line_count(ev.buf)
-		if mark[1] > 0 and mark[1] <= lcount then
-			pcall(vim.api.nvim_win_set_cursor, 0, mark)
-		end
-	end,
+-- Keep prose window options scoped to non-large Markdown buffers so they don't leak.
+api.nvim_create_autocmd({ "BufWinEnter", "FileType" }, {
+  group = api.nvim_create_augroup("MarkdownWindowOptions", { clear = true }),
+  callback = function(ev)
+    if api.nvim_get_current_buf() ~= ev.buf or vim.bo[ev.buf].buftype ~= "" then
+      return
+    end
+    local is_prose = vim.bo[ev.buf].filetype == "markdown" and not vim.b[ev.buf].large_file
+    vim.wo.wrap = is_prose
+    vim.wo.linebreak = is_prose
+    vim.wo.spell = is_prose
+  end,
 })
 
--- Create parent directories on save if they don't exist yet (e.g. new nested file)
-autocmd("BufWritePre", {
-	group = augroup("MkdirOnSave", { clear = true }),
-	callback = function(ev)
-		local dir = vim.fn.fnamemodify(ev.match, ":p:h")
-		if vim.fn.isdirectory(dir) == 0 then
-			vim.fn.mkdir(dir, "p")
-		end
-	end,
+api.nvim_create_autocmd("VimResized", {
+  group = api.nvim_create_augroup("ResizeSplits", { clear = true }),
+  callback = function()
+    vim.cmd("tabdo wincmd =")
+  end,
 })
 
--- Close utility windows (help, quickfix, lsp info) with a single 'q'
-autocmd("FileType", {
-	group = augroup("QuickClose", { clear = true }),
-	pattern = { "help", "qf", "lspinfo", "checkhealth", "man", "notify" },
-	callback = function(ev)
-		vim.bo[ev.buf].buflisted = false
-		vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = ev.buf, silent = true })
-	end,
+local restore_cursor_exclude = { gitcommit = true, gitrebase = true }
+
+api.nvim_create_autocmd("BufReadPost", {
+  group = api.nvim_create_augroup("RestoreCursor", { clear = true }),
+  callback = function(ev)
+    if vim.bo[ev.buf].buftype ~= "" or restore_cursor_exclude[vim.bo[ev.buf].filetype] then
+      return
+    end
+    local mark = api.nvim_buf_get_mark(ev.buf, '"')
+    if mark[1] > 0 and mark[1] <= api.nvim_buf_line_count(ev.buf) then
+      pcall(api.nvim_win_set_cursor, 0, mark)
+    end
+  end,
+})
+
+api.nvim_create_autocmd("FileType", {
+  group = api.nvim_create_augroup("QuickClose", { clear = true }),
+  pattern = { "help", "qf", "lspinfo", "checkhealth", "man", "notify" },
+  callback = function(ev)
+    vim.bo[ev.buf].buflisted = false
+    vim.keymap.set("n", "q", "<cmd>close<CR>", {
+      buffer = ev.buf,
+      silent = true,
+    })
+  end,
 })

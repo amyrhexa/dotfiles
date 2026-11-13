@@ -1,14 +1,15 @@
--- Byte-compile and cache Lua modules for faster subsequent startups
+-- Neovim 0.11.3+ configuration
 vim.loader.enable()
 
--- Set leader keys prior to loading any keymaps or plugins
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 
--- Core system configurations
+-- Disable netrw before the file explorer is loaded.
+vim.g.loaded_netrw = 1
+vim.g.loaded_netrwPlugin = 1
+
 require("config.options")
+require("config.diagnostics")
 require("config.keymaps")
 require("config.autocmds")
-
--- Plugin management via lazy.nvim
 require("config.lazy")

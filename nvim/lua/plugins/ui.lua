@@ -1,30 +1,21 @@
-return {
-  -- File Icons
-  { "nvim-tree/nvim-web-devicons", lazy = true },
+local nord = require("theme.nord")
 
-  -- Statusline (Lualine)
+return {
+  { "nvim-tree/nvim-web-devicons", lazy = true },
   {
     "nvim-lualine/lualine.nvim",
     event = "VeryLazy",
+    dependencies = { "nvim-tree/nvim-web-devicons" },
     opts = {
       options = {
-        theme = "everforest",
-        component_separators = { left = "", right = "" },
-        section_separators = { left = "", right = "" },
+        theme = nord.lualine_theme,
+        component_separators = "",
+        section_separators = "",
         globalstatus = true,
       },
       sections = {
         lualine_a = { "mode" },
-        -- Same glyphs as the diagnostic signs in plugins/diagnostics.lua, so
-        -- the statusline count and the gutter icon always agree.
-        lualine_b = {
-          "branch",
-          "diff",
-          {
-            "diagnostics",
-            symbols = { error = " ", warn = " ", info = " ", hint = " " },
-          },
-        },
+        lualine_b = { "branch", "diff", "diagnostics" },
         lualine_c = { { "filename", path = 1 } },
         lualine_x = { "encoding", "fileformat", "filetype" },
         lualine_y = { "progress" },
@@ -32,47 +23,53 @@ return {
       },
     },
   },
-
-  -- Open Buffer Tabs Bar (Bufferline)
   {
-    "akinsho/bufferline.nvim",
-    version = "*",
-    event = "VeryLazy",
+    "nvim-tree/nvim-tree.lua",
+    cmd = { "NvimTreeToggle", "NvimTreeFocus", "NvimTreeFindFile" },
     dependencies = { "nvim-tree/nvim-web-devicons" },
     opts = {
-      options = {
-        mode = "buffers",
-        diagnostics = "nvim_lsp",
-        always_show_bufferline = true,
-        offsets = {
-          {
-            filetype = "NvimTree",
-            text = "File Explorer",
-            text_align = "center",
-            separator = true,
-          },
+      sync_root_with_cwd = true,
+      respect_buf_cwd = true,
+      view = { width = 32 },
+      renderer = { highlight_git = true },
+      filters = {
+        dotfiles = false,
+        custom = {
+          "^\\.git$", "^__pycache__$", "^\\.pytest_cache$",
+          "^\\.mypy_cache$", "^\\.ruff_cache$", "^\\.venv$",
+          "^node_modules$",
         },
       },
     },
   },
-
-  -- Keybinding Helper Overlay (Which-Key)
+  {
+    "akinsho/toggleterm.nvim",
+    version = "*",
+    cmd = { "ToggleTerm", "TermExec" },
+    opts = {
+      size = 15,
+      hide_numbers = true,
+      shade_terminals = false,
+      start_in_insert = true,
+      persist_size = true,
+      direction = "float",
+      float_opts = { border = "rounded" },
+    },
+  },
   {
     "folke/which-key.nvim",
     event = "VeryLazy",
     opts = {
       preset = "modern",
-      -- Names the leader groups that the keymaps in config/keymaps.lua and
-      -- plugins/git.lua already create, so the popup shows "Find"/"Git"/etc.
-      -- instead of a bare "+prefix".
       spec = {
         { "<leader>b", group = "Buffer" },
         { "<leader>d", group = "Diagnostics" },
         { "<leader>f", group = "Find" },
         { "<leader>g", group = "Git" },
-        { "<leader>h", group = "Git Hunk" },
+        { "<leader>h", group = "Git hunk" },
         { "<leader>m", group = "Format" },
-        { "<leader>t", group = "Terminal" },
+        { "<leader>p", group = "Python" },
+        { "<leader>t", group = "Test / terminal" },
       },
     },
   },

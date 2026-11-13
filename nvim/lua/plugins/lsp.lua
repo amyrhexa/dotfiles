@@ -1,160 +1,135 @@
 return {
-	-- Mason: external binary manager
-	{
-		"mason-org/mason.nvim",
-		build = ":MasonUpdate",
-		opts = {
-			ui = {
-				border = "rounded",
-				icons = {
-					package_installed = "✓",
-					package_pending = "➜",
-					package_uninstalled = "✗",
-				},
-			},
-		},
-	},
+  {
+    "mason-org/mason.nvim",
+    cmd = "Mason",
+    opts = { ui = { border = "rounded" } },
+  },
+  {
+    "mason-org/mason-lspconfig.nvim",
+    event = { "BufReadPre", "BufNewFile" },
+    dependencies = {
+      "mason-org/mason.nvim",
+      "neovim/nvim-lspconfig",
+      "hrsh7th/cmp-nvim-lsp",
+    },
+    config = function()
+      require("mason-lspconfig").setup({
+        ensure_installed = { "pyright", "ruff", "lua_ls", "marksman" },
+        automatic_enable = false,
+      })
 
-	-- Mason Tool Installer: formatters and linters
-	{
-		"WhoIsSethDaniel/mason-tool-installer.nvim",
-		dependencies = { "mason-org/mason.nvim" },
-		opts = {
-			ensure_installed = {
-				"prettier",
-				"stylua",
-				"shfmt",
-			},
-			auto_update = false,
-			run_on_start = true,
-		},
-	},
+      local capabilities = require("cmp_nvim_lsp").default_capabilities()
+      vim.lsp.config("*", { capabilities = capabilities })
 
-	-- Mason LSPConfig: bridge installer
-	{
-		"mason-org/mason-lspconfig.nvim",
-		dependencies = { "mason-org/mason.nvim" },
-		opts = {
-			ensure_installed = {
-				"pyright",
-				"ruff",
-				"vtsls",
-				"html",
-				"cssls",
-				"jsonls",
-				"yamlls",
-				"bashls",
-				"lua_ls",
-			},
-			automatic_installation = true,
-		},
-	},
+      vim.lsp.config("pyright", {
+        before_init = function(_, config)
+          local python = require("config.python").interpreter(config.root_dir or 0)
+          if python then
+            config.settings = vim.tbl_deep_extend("force", config.settings or {}, {
+              python = { pythonPath = python },
+            })
+          end
+        end,
+        settings = {
+          python = {
+            analysis = {
+              typeCheckingMode = "standard",
+              autoImportCompletions = true,
+              autoSearchPaths = true,
+              useLibraryCodeForTypes = true,
+              diagnosticMode = "workspace",
+              diagnosticSeverityOverrides = {
+                reportUnusedImport = "none",
+                reportUnusedVariable = "none",
+              },
+            },
+          },
+        },
+      })
 
-	-- LSP configuration via Neovim 0.11+ native vim.lsp.config
-	{
-		"neovim/nvim-lspconfig",
-		event = { "BufReadPre", "BufNewFile" },
-		dependencies = {
-			"mason-org/mason.nvim",
-			"mason-org/mason-lspconfig.nvim",
-			"hrsh7th/cmp-nvim-lsp",
-		},
-		config = function()
-			local capabilities = require("cmp_nvim_lsp").default_capabilities()
-			capabilities.offsetEncoding = { "utf-8", "utf-16" }
+      vim.lsp.config("ruff", {
+        capabilities = {
+          general = {
+            positionEncodings = { "utf-16" },
+          },
+        },
+        on_attach = function(client)
+          -- Pyright owns type information and hover; Conform owns formatting.
+          client.server_capabilities.hoverProvider = false
+          client.server_capabilities.documentFormattingProvider = false
+        end,
+      })
 
-			-- Set default capabilities across all language servers
-			vim.lsp.config("*", {
-				capabilities = capabilities,
-			})
+      vim.lsp.config("marksman", {
+        filetypes = { "markdown" },
+      })
 
-			-- Python: Pyright
-			vim.lsp.config("pyright", {
-				settings = {
-					python = {
-						analysis = {
-							typeCheckingMode = "standard",
-							autoImportCompletions = true,
-							indexing = true,
-							useLibraryCodeForTypes = true,
-							diagnosticMode = "workspace",
-							diagnosticSeverityOverrides = {
-								reportUnusedImport = "none",
-								reportUnusedVariable = "none",
-								reportDuplicateImport = "none",
-							},
-						},
-					},
-				},
-			})
+      vim.lsp.config("lua_ls", {
+        settings = {
+          Lua = {
+            workspace = { checkThirdParty = false },
+            telemetry = { enable = false },
+          },
+        },
+      })
 
-			-- Python: Ruff
-			vim.lsp.config("ruff", {
-				on_attach = function(client)
-					client.server_capabilities.hoverProvider = false
-					client.server_capabilities.documentFormattingProvider = false
-				end,
-			})
+      vim.api.nvim_create_autocmd("LspAttach", {
+        group = vim.api.nvim_create_augroup("UserLspAttach", { clear = true }),
+        callback = function(ev)
+          if vim.b[ev.buf].large_file then
+            vim.schedule(function()
+              if vim.api.nvim_buf_is_valid(ev.buf) then
+                vim.lsp.buf_detach_client(ev.buf, ev.data.client_id)
+              end
+            end)
+            return
+          end
 
-			-- Lua: Lua Language Server
-			vim.lsp.config("lua_ls", {
-				settings = {
-					Lua = {
-						diagnostics = {
-							globals = { "vim" },
-						},
-						workspace = {
-							checkThirdParty = false,
-						},
-						telemetry = {
-							enable = false,
-						},
-					},
-				},
-			})
+          local function map(mode, lhs, rhs, desc)
+            vim.keymap.set(mode, lhs, rhs, { buffer = ev.buf, desc = desc })
+          end
 
-			-- Enable all configured servers (active on FileType)
-			vim.lsp.enable({
-				"pyright",
-				"ruff",
-				"vtsls",
-				"html",
-				"cssls",
-				"jsonls",
-				"yamlls",
-				"bashls",
-				"lua_ls",
-			})
+          map("n", "gd", vim.lsp.buf.definition, "Go to definition")
+          map("n", "gD", vim.lsp.buf.declaration, "Go to declaration")
+          map("n", "gi", vim.lsp.buf.implementation, "Go to implementation")
+          map("n", "K", vim.lsp.buf.hover, "Hover documentation")
+          map("n", "<leader>rn", vim.lsp.buf.rename, "Rename symbol")
+          map({ "n", "x" }, "<leader>ca", vim.lsp.buf.code_action, "Code action")
+          map("n", "<leader>ih", function()
+            local enabled = vim.lsp.inlay_hint.is_enabled({ bufnr = ev.buf })
+            vim.lsp.inlay_hint.enable(not enabled, { bufnr = ev.buf })
+          end, "Toggle inlay hints")
 
-			-- Buffer-local keymaps attached to active clients
-			vim.api.nvim_create_autocmd("LspAttach", {
-				group = vim.api.nvim_create_augroup("UserLspConfig", { clear = true }),
-				callback = function(ev)
-					local map = function(mode, lhs, rhs, desc)
-						vim.keymap.set(mode, lhs, rhs, { buffer = ev.buf, silent = true, desc = desc })
-					end
+          local client = vim.lsp.get_client_by_id(ev.data.client_id)
+          if client and client:supports_method("textDocument/inlayHint") then
+            vim.lsp.inlay_hint.enable(true, { bufnr = ev.buf })
+          end
+        end,
+      })
 
-					map("n", "gd", vim.lsp.buf.definition, "Go to Definition")
-					map("n", "gD", vim.lsp.buf.declaration, "Go to Declaration")
-					map("n", "gI", vim.lsp.buf.implementation, "Go to Implementation")
-					map("n", "gy", vim.lsp.buf.type_definition, "Go to Type Definition")
-					map("n", "gr", vim.lsp.buf.references, "Go to References")
-					map("n", "K", vim.lsp.buf.hover, "Hover Documentation")
-					map("i", "<C-k>", vim.lsp.buf.signature_help, "Signature Help")
-					map("n", "<leader>rn", vim.lsp.buf.rename, "Rename Symbol")
-					map({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, "Code Action")
-					map("n", "<leader>ds", "<cmd>Telescope lsp_document_symbols<CR>", "Document Symbols")
-					map("n", "<leader>ws", "<cmd>Telescope lsp_workspace_symbols<CR>", "Workspace Symbols")
-
-					local client = vim.lsp.get_client_by_id(ev.data.client_id)
-					if client and client:supports_method("textDocument/inlayHint") then
-						map("n", "<leader>ih", function()
-							local enabled = vim.lsp.inlay_hint.is_enabled({ bufnr = ev.buf })
-							vim.lsp.inlay_hint.enable(not enabled, { bufnr = ev.buf })
-						end, "Toggle Inlay Hints")
-					end
-				end,
-			})
-		end,
-	},
+      vim.lsp.enable({ "pyright", "ruff", "lua_ls", "marksman" })
+    end,
+  },
+  {
+    "WhoIsSethDaniel/mason-tool-installer.nvim",
+    dependencies = { "mason-org/mason.nvim" },
+    cmd = { "MasonToolsInstall", "MasonToolsUpdate" },
+    opts = {
+      ensure_installed = {
+        "debugpy",
+        "stylua",
+        "prettier",
+        "shfmt",
+      },
+      auto_update = false,
+      run_on_start = false,
+    },
+  },
+  {
+    "folke/lazydev.nvim",
+    ft = "lua",
+    opts = {
+      library = { { path = "${3rd}/luv/library", words = { "vim%.uv" } } },
+    },
+  },
 }
